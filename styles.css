@@ -117,6 +117,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .message.user .message-content { max-width: min(78%, 550px); padding: 12px 15px; border: 1px solid #e9eae3; border-radius: 16px 5px 16px 16px; background: #f1f2ed; }
 .message-author { margin: 0 0 7px; color: #383a34; font-size: 11px; font-weight: 700; }
 .message-text { color: #44463f; font-size: 13px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.message-image { display: block; width: min(460px, 100%); max-height: 520px; margin: 7px 0 10px; border: 1px solid #303650; border-radius: 10px; object-fit: contain; background: #090b14; }
 .message.user .message-text { color: #34362f; line-height: 1.65; }
 .message-text a { color: var(--green-dark); text-decoration: underline; text-underline-offset: 2px; }
 .message-text code { padding: 2px 5px; border: 1px solid #edeee8; border-radius: 4px; background: #f3f4f0; font: 11px ui-monospace, SFMono-Regular, Consolas, monospace; }
@@ -137,6 +138,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .composer textarea { display: block; width: 100%; min-height: 31px; max-height: 180px; resize: none; padding: 4px 1px 7px; border: 0; outline: 0; background: transparent; color: #34362f; font-size: 13px; line-height: 1.6; }
 .composer textarea::placeholder { color: #a5a69f; }
 .composer-tools { display: flex; min-height: 31px; align-items: center; justify-content: space-between; gap: 12px; }
+.composer-tools-left { display: flex; min-width: 0; align-items: center; gap: 7px; }
+.attach-button { display: grid; width: 30px; height: 30px; flex: 0 0 auto; place-items: center; border: 1px solid #e3e4de; border-radius: 8px; background: #fafaf8; color: #777a73; cursor: pointer; }
+.attach-button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.attachment-preview { display: flex; max-width: 420px; align-items: center; gap: 8px; margin: 0 0 9px; padding: 6px; border: 1px solid #e3e4de; border-radius: 9px; background: #f8f8f5; }
+.attachment-preview[hidden] { display: none; }
+.attachment-preview img { width: 42px; height: 42px; border-radius: 6px; object-fit: cover; }
+.attachment-preview span { min-width: 0; flex: 1; overflow: hidden; color: #666960; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.attachment-preview button { width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: #8b8d85; cursor: pointer; font-size: 18px; }
 .composer-hint { display: flex; align-items: center; gap: 6px; color: #a0a198; font-size: 9px; }
 .sparkle { color: #7b9674; font-size: 12px; }
 .composer-actions { display: flex; align-items: center; gap: 8px; }
@@ -302,6 +311,11 @@ body { background: var(--paper); }
 .composer:focus-within { border-color: var(--cyan); box-shadow: 0 0 0 1px #45f2ff55, 0 0 28px #45f2ff18, 0 12px 44px #0005; }
 .composer textarea { color: #f1f3ff; font-weight: 500; }
 .composer textarea::placeholder { color: #8089a3; }
+.attach-button { border-color: #373d56; background: #171a29; color: #aab2ca; }
+.attach-button:hover { border-color: var(--cyan); color: var(--cyan); }
+.attachment-preview { border-color: #373d56; background: #171a29; }
+.attachment-preview span { color: #bcc4d8; }
+.attachment-preview button { color: #9da6be; }
 .composer-hint, .disclaimer { color: #8c95af; }
 .sparkle { color: var(--pink); text-shadow: 0 0 9px #ff48c755; }
 .char-count { color: #9ba4bc; }

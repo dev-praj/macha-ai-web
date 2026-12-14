@@ -27,6 +27,13 @@
     toast: document.getElementById("toast"),
     modelPicker: document.getElementById("model-picker"),
     modelMenu: document.getElementById("model-menu"),
+    attachButton: document.getElementById("attach-button"),
+    imageInput: document.getElementById("image-input"),
+    attachmentPreview: document.getElementById("attachment-preview"),
+    attachmentThumbnail: document.getElementById("attachment-thumbnail"),
+    attachmentName: document.getElementById("attachment-name"),
+    removeAttachment: document.getElementById("remove-attachment"),
+    composerModeHint: document.getElementById("composer-mode-hint"),
   };
 
   let chats = readStorage(CHAT_STORAGE_KEY, []);
@@ -35,6 +42,8 @@
   let currentChatId = null;
   let abortController = null;
   let toastTimer = 0;
+  let activeMode = "chat";
+  let attachedImage = null;
 
   function readStorage(key, fallback) {
     try {
@@ -122,6 +131,7 @@
     abortController = null;
     currentChatId = null;
     elements.input.value = "";
+    clearAttachedImage();
     updateComposer();
     renderConversation();
     renderHistory();
@@ -222,6 +232,13 @@
       author.textContent = "Macha";
       content.append(author);
     }
+    if (message.imageBase64) {
+      const attachment = document.createElement("img");
+      attachment.className = "message-image";
+      attachment.src = `data:${message.imageMimeType || "image/png"};base64,${message.imageBase64}`;
+      attachment.alt = message.role === "user" ? "Attached image" : "Generated image";
+      content.append(attachment);
+    }
     const text = document.createElement("div");
     text.className = "message-text";
     renderFormattedText(text, message.content || "");
@@ -321,8 +338,11 @@
   function updateComposer() {
     const length = elements.input.value.length;
     const hasText = elements.input.value.trim().length > 0;
-    elements.sendButton.disabled = !hasText && !abortController;
-    elements.sendButton.classList.toggle("enabled", hasText && !abortController);
+    const canSend = activeMode === "vision"
+      ? Boolean(attachedImage)
+      : activeMode === "image" ? hasText : hasText;
+    elements.sendButton.disabled = !canSend && !abortController;
+    elements.sendButton.classList.toggle("enabled", canSend && !abortController);
     elements.sendButton.classList.toggle("stop-mode", Boolean(abortController));
     elements.sendButton.setAttribute("aria-label", abortController ? "Stop response" : "Send message");
     elements.sendButton.title = abortController ? "Stop response" : "Send message";
@@ -445,6 +465,66 @@
     return answer;
   }
 
+  async function postJson(endpoint, payload, signal) {
+    let response;
+    try {
+      response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(payload),
+        signal,
+      });
+    } catch (error) {
+      if (error.name === "AbortError") throw error;
+      throw new Error("Couldn't reach the local Macha web server. Start it with `node server.mjs` and refresh this page.");
+    }
+    const raw = await response.text();
+    let data = {};
+    try {
+      data = raw ? JSON.parse(raw) : {};
+    } catch {
+      throw new Error("Macha returned an invalid response.");
+    }
+    if (!response.ok) {
+      throw new Error(data.error || data.detail || `Macha returned HTTP ${response.status}.`);
+    }
+    return data;
+  }
+
+  async function requestVision(chat, signal) {
+    const latest = [...chat.messages].reverse().find((message) => message.role === "user");
+    if (!latest?.imageBase64) throw new Error("Attach an image before asking Macha Vision.");
+    const data = await postJson("/api/vision", {
+      message: latest.content || "Describe this image.",
+      image_base64: latest.imageBase64,
+      max_new_tokens: 300,
+    }, signal);
+    if (typeof data.reply !== "string" || !data.reply.trim()) {
+      throw new Error("Macha Vision returned an empty response.");
+    }
+    return data.reply;
+  }
+
+  async function requestImage(chat, signal) {
+    const latest = [...chat.messages].reverse().find((message) => message.role === "user");
+    const prompt = latest?.content?.trim();
+    if (!prompt) throw new Error("Enter a prompt to generate an image.");
+    const data = await postJson("/api/generate-image", {
+      prompt,
+      negative_prompt: "blurry, low quality, distorted, watermark, text",
+      steps: 25,
+      improve_prompt: false,
+    }, signal);
+    if (typeof data.image_base64 !== "string" || !data.image_base64) {
+      throw new Error("Macha Image Studio returned no image.");
+    }
+    return {
+      imageBase64: data.image_base64,
+      imageMimeType: "image/png",
+      content: data.prompt_used ? `Generated: ${data.prompt_used}` : "Generated image",
+    };
+  }
+
   function createChat(firstMessage) {
     const chat = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -462,13 +542,25 @@
       abortController.abort();
       return;
     }
-    const content = text.trim();
+    let content = text.trim();
+    if (!content && activeMode === "vision" && attachedImage) {
+      content = "Describe this image.";
+    }
     if (!content) return;
     elements.input.value = "";
     updateComposer();
 
     const chat = currentChat() || createChat(content);
-    chat.messages.push({ role: "user", content });
+    chat.messages.push({
+      role: "user",
+      content,
+      mode: activeMode,
+      ...(activeMode === "vision" && attachedImage ? {
+        imageBase64: attachedImage.base64,
+        imageMimeType: attachedImage.mimeType,
+        attachmentName: attachedImage.name,
+      } : {}),
+    });
     chat.updatedAt = Date.now();
     saveChats();
     renderConversation();
@@ -478,13 +570,34 @@
     updateComposer();
     elements.connectionLabel.textContent = "Connecting...";
     try {
-      const answer = await requestReply(chat, abortController.signal);
+      let answer;
+      if (activeMode === "vision") {
+        answer = await requestVision(chat, abortController.signal);
+      } else if (activeMode === "image") {
+        const generated = await requestImage(chat, abortController.signal);
+        answer = generated.content;
+        chat.messages.push({
+          role: "assistant",
+          content: generated.content,
+          imageBase64: generated.imageBase64,
+          imageMimeType: generated.imageMimeType,
+        });
+        chat.updatedAt = Date.now();
+        saveChats();
+        renderConversation();
+        elements.connectionLabel.textContent = "Connected";
+        clearAttachedImage();
+        return;
+      } else {
+        answer = await requestReply(chat, abortController.signal);
+      }
       if (currentChatId !== chat.id) return;
       chat.messages.push({ role: "assistant", content: answer });
       chat.updatedAt = Date.now();
       saveChats();
       renderConversation();
       elements.connectionLabel.textContent = "Connected";
+      if (activeMode === "vision") clearAttachedImage();
     } catch (error) {
       if (error.name === "AbortError") {
         if (currentChatId === chat.id) {
@@ -519,7 +632,27 @@
     updateComposer();
     elements.connectionLabel.textContent = "Connecting...";
     try {
-      const answer = await requestReply(chat, abortController.signal);
+      const lastUser = [...chat.messages].reverse().find((message) => message.role === "user");
+      let answer;
+      if (lastUser?.mode === "vision") {
+        answer = await requestVision(chat, abortController.signal);
+      } else if (lastUser?.mode === "image") {
+        const generated = await requestImage(chat, abortController.signal);
+        answer = generated.content;
+        chat.messages.push({
+          role: "assistant",
+          content: generated.content,
+          imageBase64: generated.imageBase64,
+          imageMimeType: generated.imageMimeType,
+        });
+        chat.updatedAt = Date.now();
+        saveChats();
+        renderConversation();
+        elements.connectionLabel.textContent = "Connected";
+        return;
+      } else {
+        answer = await requestReply(chat, abortController.signal);
+      }
       if (currentChatId !== chat.id) return;
       chat.messages.push({ role: "assistant", content: answer });
       chat.updatedAt = Date.now();
@@ -563,6 +696,15 @@
     elements.settingsDialog.showModal();
   }
 
+  function clearAttachedImage() {
+    attachedImage = null;
+    elements.imageInput.value = "";
+    elements.attachmentPreview.hidden = true;
+    elements.attachmentThumbnail.removeAttribute("src");
+    elements.attachmentName.textContent = "";
+    updateComposer();
+  }
+
   elements.newChat.addEventListener("click", startNewChat);
   elements.composer.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -581,6 +723,39 @@
       return;
     }
     elements.composer.requestSubmit();
+  });
+  elements.attachButton.addEventListener("click", () => elements.imageInput.click());
+  elements.removeAttachment.addEventListener("click", clearAttachedImage);
+  elements.imageInput.addEventListener("change", () => {
+    const file = elements.imageInput.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      showToast("Choose an image file.");
+      clearAttachedImage();
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      showToast("Choose an image smaller than 8 MB.");
+      clearAttachedImage();
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      const comma = dataUrl.indexOf(",");
+      if (comma === -1) return;
+      attachedImage = {
+        base64: dataUrl.slice(comma + 1),
+        mimeType: file.type,
+        name: file.name,
+      };
+      elements.attachmentThumbnail.src = dataUrl;
+      elements.attachmentName.textContent = file.name;
+      elements.attachmentPreview.hidden = false;
+      updateComposer();
+    };
+    reader.onerror = () => showToast("Couldn't read that image.");
+    reader.readAsDataURL(file);
   });
   document.querySelectorAll(".prompt-card").forEach((button) => {
     button.addEventListener("click", () => {
@@ -624,6 +799,29 @@
   elements.modelPicker.addEventListener("click", () => {
     const isOpen = elements.modelMenu.classList.toggle("open");
     elements.modelPicker.setAttribute("aria-expanded", String(isOpen));
+  });
+  elements.modelMenu.querySelectorAll(".model-option").forEach((option) => {
+    option.addEventListener("click", () => {
+      activeMode = option.dataset.mode || "chat";
+      elements.modelMenu.querySelectorAll(".model-option").forEach((item) => {
+        const selected = item === option;
+        item.classList.toggle("selected", selected);
+        item.setAttribute("aria-selected", String(selected));
+      });
+      elements.modelPicker.querySelector("span:nth-child(2)").textContent =
+        activeMode === "vision" ? "Vision" : activeMode === "image" ? "Image Studio" : "Macha";
+      elements.composerModeHint.textContent =
+        activeMode === "vision" ? "Attach an image to ask about it." :
+        activeMode === "image" ? "Describe the image you want to create." :
+        "A good question can take you anywhere.";
+      elements.attachButton.hidden = activeMode !== "vision";
+      elements.input.placeholder =
+        activeMode === "vision" ? "Ask about the image..." :
+        activeMode === "image" ? "Describe an image..." : "Message Macha...";
+      elements.modelMenu.classList.remove("open");
+      elements.modelPicker.setAttribute("aria-expanded", "false");
+      updateComposer();
+    });
   });
   document.addEventListener("click", (event) => {
     if (!event.target.closest(".model-picker-wrap")) {

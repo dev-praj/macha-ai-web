@@ -66,7 +66,9 @@
               <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
             </button>
             <div class="model-menu" id="model-menu" role="listbox" aria-label="Choose model">
-              <button class="model-option selected" role="option" aria-selected="true"><span class="model-option-icon">✳</span><span><strong>Macha</strong><small>Thoughtful, everyday AI</small></span><span class="check-mark">✓</span></button>
+              <button class="model-option selected" data-mode="chat" role="option" aria-selected="true"><span class="model-option-icon">✳</span><span><strong>Macha Chat</strong><small>Thoughtful, everyday AI</small></span><span class="check-mark">✓</span></button>
+              <button class="model-option" data-mode="vision" role="option" aria-selected="false"><span class="model-option-icon">◉</span><span><strong>Vision</strong><small>Understand an uploaded image</small></span><span class="check-mark">✓</span></button>
+              <button class="model-option" data-mode="image" role="option" aria-selected="false"><span class="model-option-icon">✦</span><span><strong>Image Studio</strong><small>Create images from a prompt</small></span><span class="check-mark">✓</span></button>
             </div>
           </div>
           <div class="topbar-spacer"></div>
@@ -106,9 +108,20 @@
 
         <footer class="composer-area">
           <form class="composer" id="composer">
+            <div class="attachment-preview" id="attachment-preview" hidden>
+              <img id="attachment-thumbnail" alt="" />
+              <span id="attachment-name"></span>
+              <button type="button" id="remove-attachment" aria-label="Remove attached image">×</button>
+            </div>
             <textarea id="message-input" rows="1" placeholder="Message Macha..." aria-label="Message Macha" maxlength="12000"></textarea>
             <div class="composer-tools">
-              <div class="composer-hint"><span class="sparkle">✳</span> A good question can take you anywhere.</div>
+              <div class="composer-tools-left">
+                <button type="button" class="attach-button" id="attach-button" aria-label="Attach an image" title="Attach an image" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+                <input type="file" id="image-input" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+                <div class="composer-hint"><span class="sparkle">✳</span> <span id="composer-mode-hint">A good question can take you anywhere.</span></div>
+              </div>
               <div class="composer-actions">
                 <span class="char-count" id="char-count"></span>
                 <button class="send-button" id="send-button" type="button" aria-label="Send message" disabled>

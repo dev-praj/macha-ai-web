@@ -7,7 +7,7 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_API_URL = "https://halved-haziness-aloof.ngrok-free.dev";
 const API_BASE_URL = process.env.MACHA_API_URL || DEFAULT_API_URL;
 const API_CHAT_URL = new URL("/chat", API_BASE_URL);
-const MAX_BODY_BYTES = 32 * 1024;
+const MAX_BODY_BYTES = 12 * 1024 * 1024;
 const MAX_PROMPT_CHARS = 24_000;
 const MAX_NEW_TOKENS = 1024;
 const PORT = Number(process.env.PORT || 8765);
@@ -146,6 +146,61 @@ async function handleChat(request, response) {
   sendJson(response, 200, { reply: result.reply });
 }
 
+async function handleUpstreamJson(request, response, endpoint, validate) {
+  if (request.method !== "POST") {
+    response.writeHead(405, { Allow: "POST" }).end("Method not allowed");
+    return;
+  }
+  let body;
+  try {
+    body = await readJson(request);
+  } catch (error) {
+    sendJson(response, error.statusCode || 400, { error: error.message });
+    return;
+  }
+  const validationError = validate(body);
+  if (validationError) {
+    sendJson(response, 400, { error: validationError });
+    return;
+  }
+
+  let upstream;
+  try {
+    upstream = await fetch(new URL(endpoint, API_BASE_URL), {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "ngrok-skip-browser-warning": "1",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(180_000),
+    });
+  } catch (error) {
+    console.error(`Could not reach ${endpoint}:`, error.message);
+    sendJson(response, 502, { error: "Could not reach Macha AI. Check that the model server and tunnel are running." });
+    return;
+  }
+
+  const raw = await upstream.text();
+  let result;
+  try {
+    result = JSON.parse(raw);
+  } catch {
+    sendJson(response, 502, { error: "Macha AI returned a non-JSON response." });
+    return;
+  }
+  if (!upstream.ok) {
+    const detail = typeof result.detail === "string"
+      ? result.detail
+      : typeof result.detail?.[0]?.msg === "string" ? result.detail[0].msg
+      : typeof result.error === "string" ? result.error : `HTTP ${upstream.status}`;
+    sendJson(response, upstream.status === 503 ? 503 : 502, { error: detail });
+    return;
+  }
+  sendJson(response, 200, result);
+}
+
 async function handleHealth(request, response) {
   if (request.method !== "GET") {
     response.writeHead(405, { Allow: "GET" }).end("Method not allowed");
@@ -240,6 +295,26 @@ const server = createServer((request, response) => {
 
   if (pathname === "/api/health") {
     void handleHealth(request, response);
+    return;
+  }
+
+  if (pathname === "/api/vision") {
+    void handleUpstreamJson(request, response, "/vision", (body) => {
+      if (!body || typeof body !== "object") return "Request body must be a JSON object.";
+      if (typeof body.image_base64 !== "string" && typeof body.image_url !== "string") {
+        return "Attach an image or provide an image URL.";
+      }
+      return "";
+    });
+    return;
+  }
+
+  if (pathname === "/api/generate-image") {
+    void handleUpstreamJson(request, response, "/generate-image", (body) => {
+      if (!body || typeof body !== "object") return "Request body must be a JSON object.";
+      if (typeof body.prompt !== "string" || !body.prompt.trim()) return "Enter an image prompt.";
+      return "";
+    });
     return;
   }
 
