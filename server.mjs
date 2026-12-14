@@ -117,6 +117,12 @@ async function handleChat(request, response) {
   try {
     result = JSON.parse(raw);
   } catch {
+    if (/ERR_NGROK_|ngrok/i.test(raw) && /offline|not found/i.test(raw)) {
+      sendJson(response, 503, {
+        error: "Macha AI is offline. Start the Macha model server and its ngrok tunnel, then try again.",
+      });
+      return;
+    }
     sendJson(response, 502, {
       error: "The Macha API returned a non-JSON response. Check the tunnel URL and API server.",
     });
@@ -138,6 +144,40 @@ async function handleChat(request, response) {
     return;
   }
   sendJson(response, 200, { reply: result.reply });
+}
+
+async function handleHealth(request, response) {
+  if (request.method !== "GET") {
+    response.writeHead(405, { Allow: "GET" }).end("Method not allowed");
+    return;
+  }
+
+  let upstream;
+  try {
+    upstream = await fetch(API_CHAT_URL, {
+      method: "GET",
+      headers: { "ngrok-skip-browser-warning": "1" },
+      signal: AbortSignal.timeout(8_000),
+    });
+  } catch {
+    sendJson(response, 503, {
+      online: false,
+      error: "Macha AI is offline or unreachable.",
+      endpoint: API_CHAT_URL.origin,
+    });
+    return;
+  }
+
+  if (upstream.status === 404 || upstream.status >= 502) {
+    sendJson(response, 503, {
+      online: false,
+      error: "Macha AI is offline or unreachable.",
+      endpoint: API_CHAT_URL.origin,
+    });
+    return;
+  }
+
+  sendJson(response, 200, { online: true, endpoint: API_CHAT_URL.origin });
 }
 
 async function serveStatic(request, response, pathname) {
@@ -195,6 +235,11 @@ const server = createServer((request, response) => {
       return;
     }
     void handleChat(request, response);
+    return;
+  }
+
+  if (pathname === "/api/health") {
+    void handleHealth(request, response);
     return;
   }
 

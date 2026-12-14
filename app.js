@@ -419,6 +419,9 @@
 
     const raw = await response.text();
     if (!response.ok) {
+      if (response.status === 404 && url.origin === window.location.origin) {
+        throw new Error("This host has no /api/chat proxy. Run the website with `node server.mjs`; static hosting such as GitHub Pages cannot run the chat proxy.");
+      }
       let detail = "";
       try {
         const errorBody = JSON.parse(raw);
@@ -653,4 +656,19 @@
   renderHistory();
   renderConversation();
   updateComposer();
+
+  if (endpoint() === DEFAULT_ENDPOINT && window.location.origin) {
+    fetch(new URL("/api/health", window.location.href), { headers: { Accept: "application/json" } })
+      .then((response) => response.ok ? response.json() : null)
+      .then((health) => {
+        if (health?.online) {
+          elements.connectionLabel.textContent = "Ready when you are";
+        } else {
+          elements.connectionLabel.textContent = "Macha AI offline";
+        }
+      })
+      .catch(() => {
+        elements.connectionLabel.textContent = "Connection unavailable";
+      });
+  }
 })();
